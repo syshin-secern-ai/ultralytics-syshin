@@ -1585,12 +1585,14 @@ class RandomFlip(BaseTransform):
         img = labels["img"]
         instances = labels["instances"]
         h, w = img.shape[:2]
+        pixel = (1 / w, 1 / h) if instances.normalized else (1, 1)  # one pixel in label units (x, y)
         h = 1 if instances.normalized else h
         w = 1 if instances.normalized else w
         return {
             "flip": random.random() < self.p,
             "h": h,
             "w": w,
+            "pixel": pixel,
             "direction": self.direction,
             "flip_idx": self.flip_idx,
         }
@@ -1631,6 +1633,10 @@ class RandomFlip(BaseTransform):
                 instances.flipud(params["h"])
             elif params["direction"] == "horizontal":
                 instances.fliplr(params["w"])
+            if instances.keypoints is not None:
+                # Keypoints are pixel indices (pixel centre = integer): flipping moves pixel i to n - 1 - i, not n - i
+                axis = int(params["direction"] == "vertical")
+                instances.keypoints[..., axis] -= params["pixel"][axis]
             if params["flip_idx"] is not None and instances.keypoints is not None:
                 instances.keypoints = np.ascontiguousarray(instances.keypoints[:, params["flip_idx"], :])
         labels["instances"] = instances
