@@ -55,14 +55,17 @@ def torch2openvino(
             ((n, m) for n, m in model.named_modules() if isinstance(m, (Depth, Detect, RTDETRDecoder))), ("", None)
         )
         ignored_scope = None
-        # Keep the head decode float: one INT8 scale over boxes and scores, or over the exp of depth, clips it
+        # Keep the head decode float: one INT8 scale over boxes and scores, or over the exp of depth, clips it.
+        # Keep the cls branch float too: per-image mean min/max calibration clips the rare positive-score tail
         if head is not None:
             ignored_scope = (getattr(nncf, "Scope", None) or nncf.IgnoredScope)(  # nncf>=3.5 renamed it to Scope
                 names=[
                     op.get_friendly_name()
                     for op in ov_model.get_ordered_ops()
                     if op.get_type_name() == "Sigmoid"
-                    or op.get_friendly_name().startswith((f"__module.{name}/", f"__module.{name}.dfl"))
+                    or op.get_friendly_name().startswith(
+                        (f"__module.{name}/", f"__module.{name}.dfl", f"__module.{name}.cv3")
+                    )
                     # Unscoped ops stay float: NMSModel's IoU math (quantizing it drops boxes) and stray frontend ops
                     or (
                         not op.get_friendly_name().startswith("__module.")
@@ -81,6 +84,7 @@ def torch2openvino(
             # Calibrate on the full dataset like other INT8 backends, not nncf's 300-batch default
             subset_size=calibration_dataset.get_length() or 300,
             ignored_scope=ignored_scope,
+            fast_bias_correction=False,
         )
 
     if output_dir is not None:
